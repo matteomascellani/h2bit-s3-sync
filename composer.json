@@ -6,11 +6,22 @@
   "require": {
     "php": "^8.2",
     "illuminate/contracts": "^10.0 || ^11.0 || ^12.0",
-    "illuminate/support": "^10.0 || ^11.0 || ^12.0"
+    "illuminate/support": "^10.0 || ^11.0 || ^12.0",
+    "illuminate/console": "^10.0 || ^11.0 || ^12.0",
+    "illuminate/filesystem": "^10.0 || ^11.0 || ^12.0",
+    "illuminate/database": "^10.0 || ^11.0 || ^12.0",
+    "illuminate/queue": "^10.0 || ^11.0 || ^12.0",
+    "illuminate/routing": "^10.0 || ^11.0 || ^12.0",
+    "illuminate/http": "^10.0 || ^11.0 || ^12.0",
+    "illuminate/view": "^10.0 || ^11.0 || ^12.0"
   },
   "require-dev": {
     "orchestra/testbench": "^8.0 || ^9.0 || ^10.0",
     "phpunit/phpunit": "^10.0 || ^11.0"
+  },
+  "suggest": {
+    "filament/filament": "Enables the optional native Filament settings page.",
+    "league/flysystem-aws-s3-v3": "Required for copying files to S3-compatible destinations."
   },
   "autoload": {
     "psr-4": {

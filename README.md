@@ -67,7 +67,7 @@ Open the protected settings page and set the local source disk plus the S3-compa
 
 Credentials are encrypted in the package database. Keep `APP_KEY` stable and backed up; never commit credentials or `APP_KEY`.
 
-After saving complete destination settings, the **Manage sync** tab provides SHA-256-based analysis, explicit uploads, and restore controls. The web inventory is shown without pagination, has a display cap (`S3_SYNC_MAX_LISTED_FILES`, default 5000), and individual web actions are limited by `S3_SYNC_MAX_FILES_PER_RUN` (default 25). The bulk “sync all unsynced” operation scans the entire local disk in a background job and reports progress; it is not restricted to the displayed inventory cap.
+After saving complete destination settings, the **Manage sync** tab provides SHA-256-based analysis, explicit uploads, and restore controls. The web inventory is shown without pagination and is capped at `S3_SYNC_MAX_LISTED_FILES` files (default 100) to keep page requests bounded; individual web actions are limited by `S3_SYNC_MAX_FILES_PER_RUN` (default 25). The bulk “sync all unsynced” operation scans the entire local disk in a background job and reports progress; it is not restricted to the displayed inventory cap.
 
 ## 3. Enable automatic mirroring through Laravel Storage
 

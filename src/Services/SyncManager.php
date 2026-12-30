@@ -65,6 +65,9 @@ class SyncManager
                 continue;
             }
             $files[] = ['path' => $entry->path(), 'size' => $entry->fileSize() ?? 0];
+            if (count($files) >= $limit) {
+                break;
+            }
         }
 
         usort($files, static fn (array $a, array $b): int => strcmp($a['path'], $b['path']));

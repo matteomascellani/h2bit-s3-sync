@@ -36,7 +36,7 @@ return [
     ],
 
     'sync' => [
-        'max_listed_files' => (int) env('S3_SYNC_MAX_LISTED_FILES', 5000),
+        'max_listed_files' => (int) env('S3_SYNC_MAX_LISTED_FILES', 100),
         'max_files_per_run' => (int) env('S3_SYNC_MAX_FILES_PER_RUN', 25),
     ],
 

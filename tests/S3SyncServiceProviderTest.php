@@ -98,6 +98,19 @@ class S3SyncServiceProviderTest extends TestCase
         $disk->delete('tracked-wrapper/probe.txt');
     }
 
+    public function test_local_inventory_stops_at_the_requested_limit(): void
+    {
+        $disk = Storage::disk('public');
+        $disk->put('inventory/a.txt', 'a');
+        $disk->put('inventory/b.txt', 'b');
+        $disk->put('inventory/c.txt', 'c');
+        $settings = new S3SyncSetting(['source_disk' => 'public']);
+
+        self::assertCount(1, app(SyncManager::class)->localFiles($settings, 1));
+
+        $disk->deleteDirectory('inventory');
+    }
+
     public function test_bulk_sync_uploads_local_only_files_and_does_not_remove_bucket_only_objects(): void
     {
         Storage::fake('local-source');

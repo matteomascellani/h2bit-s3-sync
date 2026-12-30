@@ -71,7 +71,7 @@ After saving complete destination settings, the **Manage sync** tab provides SHA
 
 ## 3. Enable automatic mirroring through Laravel Storage
 
-The package registers the `s3-sync-local` driver and automatically wraps the existing Laravel disk in place. By default it wraps `public` under the same name, so plugins and application code already calling `Storage::disk('public')` need no disk-name changes. The settings page shows the tracked disk and its local backing disk; there is no source-disk dropdown. The wrapped disk must use Laravel's `local` driver. If media lives on another local disk, set `S3_SYNC_LOCAL_DISK` to that disk name and `S3_SYNC_SOURCE_DISK` to the same name so the package wraps that disk in place.
+The package registers the `s3-sync-local` driver and automatically wraps the selected Laravel disk in place. By default it wraps `public` under the same name, so existing calls to `Storage::disk('public')` continue to work. The settings page offers a dropdown of configured local disks; saving a choice makes the package wrap that disk on the following request. The wrapped disk must use Laravel's `local` driver. For example, an application with a local disk named `media-public` can select that disk in the settings page. Only calls using the selected disk name are intercepted; calls to another disk are unaffected.
 
 Defaults (no additional Laravel disk definition is needed):
 
@@ -80,7 +80,7 @@ S3_SYNC_LOCAL_DISK=public
 S3_SYNC_SOURCE_DISK=public
 ```
 
-No media writer change is needed when it already uses the wrapped disk name (default: `Storage::disk('public')`). Laravel reads, URLs, and serving continue to resolve from the original local root. Direct PHP filesystem calls that bypass Laravel Storage cannot be intercepted.
+No media writer change is needed when it already uses the selected disk name (default: `Storage::disk('public')`). Laravel reads, URLs, and serving continue to resolve from the original local root. Direct PHP filesystem calls that bypass Laravel Storage cannot be intercepted.
 
 Laravel `put`, `write`, `writeStream`, uploaded-file writes, `copy`, and `move` calls on the tracked disk queue an upload/update job after the local operation succeeds. `delete` and `deleteDirectory` calls queue removal of corresponding bucket objects. Use tracked-disk deletion only in flows where the deletion is intentional and authorized.
 

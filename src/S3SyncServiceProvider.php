@@ -19,6 +19,7 @@ class S3SyncServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $this->loadTrackedDiskSelection();
         $this->configureTrackedDisk();
 
         Storage::extend('s3-sync-local', function ($app, array $config) {
@@ -76,6 +77,33 @@ class S3SyncServiceProvider extends ServiceProvider
         }
 
         $this->loadStoredSettings();
+    }
+
+    private function loadTrackedDiskSelection(): void
+    {
+        try {
+            if (!Schema::hasTable('s3_sync_settings')) {
+                return;
+            }
+
+            $diskName = Database\S3SyncSetting::query()->value('source_disk');
+            if (!is_string($diskName) || $diskName === '') {
+                return;
+            }
+
+            $diskConfig = config('filesystems.disks.' . $diskName);
+            if (!is_array($diskConfig) || ($diskConfig['driver'] ?? null) !== 'local') {
+                return;
+            }
+
+            config([
+                's3-sync.tracked_disk' => $diskName,
+                's3-sync.source_disk' => $diskName,
+                's3-sync.local_disk' => $diskName,
+            ]);
+        } catch (\Throwable) {
+            // The selection table may not exist during initial installation.
+        }
     }
 
     private function configureTrackedDisk(): void

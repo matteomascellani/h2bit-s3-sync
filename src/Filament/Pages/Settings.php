@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace H2bit\S3Sync\Filament\Pages;
 
 use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Concerns\InteractsWithForms;
 use Filament\Forms\Contracts\HasForms;
@@ -136,6 +137,7 @@ class Settings extends Page implements HasForms
             }
         }
         $this->form->fill([
+            'source_disk' => $settings?->source_disk ?? $this->trackedDisk,
             'driver' => $settings?->driver ?? 's3',
             'region' => $settings?->region,
             'bucket' => $settings?->bucket,
@@ -149,6 +151,10 @@ class Settings extends Page implements HasForms
     {
         return $form
             ->schema([
+                Select::make('source_disk')
+                    ->label('Local disk to synchronize')
+                    ->options($this->availableLocalDisks())
+                    ->required(),
                 TextInput::make('region')->label('Region'),
                 TextInput::make('bucket')->label('Bucket'),
                 TextInput::make('endpoint')->label('Endpoint')->url(),
@@ -177,6 +183,26 @@ class Settings extends Page implements HasForms
             ->statePath('data');
     }
 
+    private function availableLocalDisks(): array
+    {
+        $available = [];
+        foreach (config('filesystems.disks', []) as $name => $diskConfig) {
+            if (!is_array($diskConfig)) {
+                continue;
+            }
+
+            $wrappedConfig = $diskConfig['wrapped_local_config'] ?? null;
+            if (($diskConfig['driver'] ?? null) === 'local'
+                || (($diskConfig['driver'] ?? null) === 's3-sync-local'
+                    && is_array($wrappedConfig)
+                    && ($wrappedConfig['driver'] ?? null) === 'local')) {
+                $available[$name] = $name;
+            }
+        }
+
+        return $available;
+    }
+
     public function save(): void
     {
         abort_unless(static::canAccess(), 403);
@@ -184,7 +210,7 @@ class Settings extends Page implements HasForms
         $data = $this->form->getState();
         $settings = S3SyncSetting::query()->first() ?? new S3SyncSetting();
         $settings->fill([
-            'source_disk' => $this->trackedDisk,
+            'source_disk' => $data['source_disk'],
             'driver' => $data['driver'],
             'region' => $data['region'] ?? null,
             'bucket' => $data['bucket'] ?? null,

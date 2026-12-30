@@ -187,9 +187,18 @@
             Disco tracciato: <strong>{{ $trackedDisk }}</strong> · Storage locale avvolto: <strong>{{ $wrappedLocalDisk ?: 'non configurato' }}</strong>
             <p class="muted">Creato automaticamente dal package. Il serving e il percorso dei file restano quelli dello storage locale.</p>
             @unless ($trackedDiskReady)
-                <p class="field-error">Wrapper non attivo: S3_SYNC_SOURCE_DISK e S3_SYNC_LOCAL_DISK devono indicare lo stesso disco, che deve avere driver local. Ricarica la configurazione dopo aver corretto i valori.</p>
+                <p class="field-error">Wrapper non attivo: seleziona un disco configurato con driver local e salva nuovamente le impostazioni.</p>
             @endunless
         </div>
+
+        <label for="source_disk">Disco locale da sincronizzare</label>
+        <select id="source_disk" name="source_disk" required>
+            @foreach ($localDisks as $diskName => $diskLabel)
+                <option value="{{ $diskName }}" @selected(old('source_disk', $selectedSourceDisk) === $diskName)>{{ $diskLabel }}</option>
+            @endforeach
+        </select>
+        @error('source_disk') <div class="field-error">{{ $message }}</div> @enderror
+        <p class="muted">La scelta viene applicata alle chiamate Laravel Storage sul disco selezionato. Scegli il disco locale usato dai plugin per salvare i media.</p>
 
         <label for="driver">Provider</label>
         <select id="driver" name="driver"><option value="s3">S3 / S3-compatible</option></select>

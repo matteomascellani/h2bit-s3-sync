@@ -56,6 +56,8 @@ class SettingsController
         return view('s3-sync::settings', [
             'settings' => $settings,
             'trackedDisk' => config('s3-sync.tracked_disk', 'public'),
+            'localDisks' => $this->availableLocalDisks(),
+            'selectedSourceDisk' => $settings?->source_disk ?? config('s3-sync.tracked_disk', 'public'),
             'wrappedLocalDisk' => config('filesystems.disks.' . config('s3-sync.tracked_disk', 'public') . '.local_disk', config('s3-sync.local_disk', 'public')),
             'trackedDiskReady' => config('filesystems.disks.' . config('s3-sync.tracked_disk', 'public') . '.driver') === 's3-sync-local',
             'credentialsConfigured' => (bool) ($settings && ($settings->key || $settings->secret)),
@@ -68,6 +70,26 @@ class SettingsController
             'syncAdapterAvailable' => class_exists(\League\Flysystem\AwsS3V3\PortableVisibilityConverter::class),
             ...$this->adminLayoutOptions(),
         ]);
+    }
+
+    private function availableLocalDisks(): array
+    {
+        $available = [];
+        foreach (config('filesystems.disks', []) as $name => $diskConfig) {
+            if (!is_array($diskConfig)) {
+                continue;
+            }
+
+            $wrappedConfig = $diskConfig['wrapped_local_config'] ?? null;
+            if (($diskConfig['driver'] ?? null) === 'local'
+                || (($diskConfig['driver'] ?? null) === 's3-sync-local'
+                    && is_array($wrappedConfig)
+                    && ($wrappedConfig['driver'] ?? null) === 'local')) {
+                $available[$name] = $name;
+            }
+        }
+
+        return $available;
     }
 
     private function destinationConfigured(?S3SyncSetting $settings): bool
@@ -125,6 +147,7 @@ class SettingsController
     public function update(Request $request): RedirectResponse
     {
         $validator = Validator::make($request->all(), [
+            'source_disk' => ['required', 'string', Rule::in(array_keys($this->availableLocalDisks()))],
             'driver' => ['required', Rule::in(['s3'])],
             'key' => ['nullable', 'string', 'max:8192'],
             'secret' => ['nullable', 'string', 'max:8192'],
@@ -143,7 +166,7 @@ class SettingsController
         $data = $validator->validated();
         $settings = S3SyncSetting::query()->first() ?? new S3SyncSetting();
         $settings->fill([
-            'source_disk' => (string) config('s3-sync.tracked_disk', 'public'),
+            'source_disk' => $data['source_disk'],
             'driver' => $data['driver'],
             'region' => $data['region'] ?? null,
             'bucket' => $data['bucket'] ?? null,

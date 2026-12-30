@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace H2bit\S3Sync\Jobs;
 
 use H2bit\S3Sync\Database\S3SyncSetting;
+use H2bit\S3Sync\Database\S3SyncFile;
 use H2bit\S3Sync\Services\SyncManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
-use Illuminate\Cache\LockTimeoutException;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -40,7 +42,13 @@ class SyncUnsyncedFilesJob implements ShouldQueue
             throw new RuntimeException('S3 Sync settings are not configured for the tracked disk.');
         }
 
-        $lock = $cache->lock('s3-sync.bulk.lock.' . $this->disk, 3600);
+        $store = $cache->getStore();
+        if (!$store instanceof LockProvider) {
+            $this->store($cache, ['status' => 'failed', 'message' => 'Il driver cache configurato non supporta i lock necessari al sync completo.']);
+            return;
+        }
+
+        $lock = $store->lock('s3-sync.bulk.lock.' . $this->disk, 3600);
         try {
             $lock->block(5);
         } catch (LockTimeoutException) {
@@ -80,35 +88,32 @@ class SyncUnsyncedFilesJob implements ShouldQueue
 
     private function processChunk(SyncManager $sync, S3SyncSetting $settings, array $paths, array $state): array
     {
-        try {
-            $analysis = $sync->analyze($settings, $paths);
-        } catch (Throwable) {
-            $state['failed'] += count($paths);
-            $state['processed'] += count($paths);
-            return $state;
-        }
-        $needsUpload = [];
+        $alreadySynced = S3SyncFile::query()
+            ->where('source_disk', $this->disk)
+            ->whereIn('path', $paths)
+            ->whereNotNull('last_synced_at')
+            ->pluck('path')
+            ->all();
+        $alreadySynced = array_fill_keys($alreadySynced, true);
+        $pending = [];
 
-        foreach ($analysis as $item) {
-            if ($item['status'] === 'synced') {
+        foreach ($paths as $path) {
+            if (isset($alreadySynced[$path])) {
                 $state['unchanged']++;
                 $state['processed']++;
                 continue;
             }
-            if (in_array($item['status'], ['local_only', 'local_changed', 'remote_changed', 'different'], true)) {
-                $needsUpload[] = $item['path'];
-                continue;
-            }
-            $state['failed']++;
-            $state['processed']++;
+            $pending[] = $path;
         }
 
-        if ($needsUpload !== []) {
-            $result = $sync->upload($settings, $needsUpload, true);
+        if ($pending !== []) {
+            // upload() compares local and remote hashes and records last_synced_at
+            // for both identical files and successful uploads.
+            $result = $sync->upload($settings, $pending, true);
             $state['uploaded'] += $result['uploaded'];
             $state['unchanged'] += $result['unchanged'];
             $state['failed'] += $result['failed'];
-            $state['processed'] += count($needsUpload);
+            $state['processed'] += count($pending);
         }
 
         return $state;

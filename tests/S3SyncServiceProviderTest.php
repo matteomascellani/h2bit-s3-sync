@@ -7,7 +7,9 @@ namespace H2bit\S3Sync\Tests;
 use H2bit\S3Sync\S3SyncServiceProvider;
 use Orchestra\Testbench\TestCase;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Queue;
 use H2bit\S3Sync\Database\S3SyncSetting;
+use H2bit\S3Sync\Database\S3SyncFile;
 use H2bit\S3Sync\Services\SyncManager;
 use H2bit\S3Sync\Jobs\SyncUnsyncedFilesJob;
 
@@ -16,6 +18,16 @@ class S3SyncServiceProviderTest extends TestCase
     protected function getPackageProviders($app): array
     {
         return [S3SyncServiceProvider::class];
+    }
+
+    protected function getEnvironmentSetUp($app): void
+    {
+        $app['config']->set('app.key', 'base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=');
+    }
+
+    protected function defineDatabaseMigrations(): void
+    {
+        $this->loadMigrationsFrom(__DIR__ . '/../database/migrations');
     }
 
     public function test_it_registers_default_package_configuration(): void
@@ -53,12 +65,7 @@ class S3SyncServiceProviderTest extends TestCase
 
     public function test_upload_and_restore_preserve_local_files_and_skip_restore_conflicts(): void
     {
-        Storage::fake('local-source');
-        config([
-            'filesystems.disks.local-source' => ['driver' => 'local', 'root' => storage_path('framework/testing/disks/local-source')],
-            'filesystems.disks.remote-target' => ['driver' => 'local', 'root' => storage_path('framework/testing/disks/remote-target')],
-            'filesystems.disks.s3' => ['driver' => 'local', 'root' => storage_path('framework/testing/disks/remote-target')],
-        ]);
+        $this->configureFakeSyncDisks();
 
         $settings = new S3SyncSetting([
             'source_disk' => 'local-source',
@@ -113,11 +120,7 @@ class S3SyncServiceProviderTest extends TestCase
 
     public function test_bulk_sync_uploads_local_only_files_and_does_not_remove_bucket_only_objects(): void
     {
-        Storage::fake('local-source');
-        config([
-            'filesystems.disks.local-source' => ['driver' => 'local', 'root' => storage_path('framework/testing/disks/local-source')],
-            'filesystems.disks.s3' => ['driver' => 'local', 'root' => storage_path('framework/testing/disks/remote-target')],
-        ]);
+        $this->configureFakeSyncDisks();
 
         $settings = new S3SyncSetting([
             'source_disk' => 'local-source',
@@ -130,14 +133,45 @@ class S3SyncServiceProviderTest extends TestCase
         ]);
         $settings->save();
         Storage::disk('local-source')->put('media/local.txt', 'local');
+        Storage::disk('local-source')->put('media/already-synced.txt', 'new-local-content');
+        Storage::disk('s3')->put('media/already-synced.txt', 'old-remote-content');
         Storage::disk('s3')->put('media/remote-only.txt', 'keep-me');
+        S3SyncFile::query()->create([
+            'source_disk' => 'local-source',
+            'path' => 'media/already-synced.txt',
+            'last_synced_hash' => hash('sha256', 'old-remote-content'),
+            'last_synced_at' => now(),
+        ]);
 
         $operationId = 'c0a80101-0000-4000-8000-000000000001';
         app(SyncUnsyncedFilesJob::class, ['disk' => 'local-source', 'operationId' => $operationId])
             ->handle(app(SyncManager::class), app(\Illuminate\Contracts\Cache\Repository::class));
 
         self::assertSame('local', Storage::disk('s3')->get('media/local.txt'));
+        self::assertSame('old-remote-content', Storage::disk('s3')->get('media/already-synced.txt'));
         self::assertSame('keep-me', Storage::disk('s3')->get('media/remote-only.txt'));
         self::assertSame('completed', cache()->get('s3-sync.bulk.' . $operationId)['status']);
+        self::assertSame(2, cache()->get('s3-sync.bulk.' . $operationId)['processed']);
+    }
+
+    private function configureFakeSyncDisks(): void
+    {
+        Queue::fake();
+        Storage::fake('local-source');
+        Storage::fake('remote-target');
+        $localRoot = storage_path('framework/testing/disks/local-source');
+        config([
+            's3-sync.tracked_disk' => 'local-source',
+            's3-sync.local_disk' => 'local-source',
+            'filesystems.disks.local-source' => [
+                'driver' => 's3-sync-local',
+                'local_disk' => 'local-source',
+                'sync_disk' => 'local-source',
+                'wrapped_local_config' => ['driver' => 'local', 'root' => $localRoot],
+            ],
+            'filesystems.disks.s3' => ['driver' => 's3', 'region' => 'test-region'],
+        ]);
+        Storage::forgetDisk('local-source');
+        Storage::extend('s3', static fn ($app) => $app['filesystem']->disk('remote-target'));
     }
 }

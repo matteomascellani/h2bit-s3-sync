@@ -8,6 +8,7 @@ use H2bit\S3Sync\Database\S3SyncFile;
 use H2bit\S3Sync\Database\S3SyncSetting;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\FileAttributes;
 use RuntimeException;
 
 class SyncManager
@@ -27,7 +28,12 @@ class SyncManager
             throw new RuntimeException('The tracked source disk configuration does not match S3 Sync settings.');
         }
 
-        return Storage::disk($settings->source_disk);
+        $disk = Storage::disk($settings->source_disk);
+        if (!$disk instanceof FilesystemAdapter) {
+            throw new RuntimeException('The tracked source disk did not resolve to a Laravel filesystem adapter.');
+        }
+
+        return $disk;
     }
 
     public function destinationDisk(S3SyncSetting $settings): FilesystemAdapter
@@ -40,8 +46,12 @@ class SyncManager
             throw new RuntimeException('Install league/flysystem-aws-s3-v3 to enable S3 transfers.');
         }
 
-        return Storage::build([
-            'driver' => 's3',
+        $destinationConfig = config('filesystems.disks.' . $settings->driver, []);
+        if (!is_array($destinationConfig) || ($destinationConfig['driver'] ?? null) !== 's3') {
+            throw new RuntimeException('The configured S3 destination disk is unavailable.');
+        }
+
+        $destinationConfig = array_replace($destinationConfig, [
             'key' => $settings->key,
             'secret' => $settings->secret,
             'region' => $settings->region,
@@ -50,6 +60,13 @@ class SyncManager
             'use_path_style_endpoint' => $settings->use_path_style_endpoint,
             'throw' => true,
         ]);
+
+        $disk = Storage::build($destinationConfig);
+        if (!$disk instanceof FilesystemAdapter) {
+            throw new RuntimeException('The configured S3 disk did not resolve to a Laravel filesystem adapter.');
+        }
+
+        return $disk;
     }
 
     public function localFiles(S3SyncSetting $settings, int $limit = 5000): array
@@ -64,7 +81,7 @@ class SyncManager
             if (!$entry->isFile()) {
                 continue;
             }
-            $files[] = ['path' => $entry->path(), 'size' => $entry->fileSize() ?? 0];
+            $files[] = ['path' => $entry->path(), 'size' => $entry instanceof FileAttributes ? ($entry->fileSize() ?? 0) : 0];
             if (count($files) >= $limit) {
                 break;
             }
@@ -99,7 +116,7 @@ class SyncManager
             if (!isset($files[$path])) {
                 $files[$path] = ['path' => $path, 'size' => null];
             }
-            $files[$path]['remote_size'] = $entry->fileSize() ?? 0;
+            $files[$path]['remote_size'] = $entry instanceof FileAttributes ? ($entry->fileSize() ?? 0) : 0;
             if (count($files) >= $limit) {
                 break;
             }

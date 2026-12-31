@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Queue;
 use H2bit\S3Sync\Database\S3SyncSetting;
 use H2bit\S3Sync\Database\S3SyncFile;
 use H2bit\S3Sync\Services\SyncManager;
+use H2bit\S3Sync\Jobs\RefreshGlobalFileCountsJob;
 use H2bit\S3Sync\Jobs\SyncUnsyncedFilesJob;
 
 class S3SyncServiceProviderTest extends TestCase
@@ -137,6 +138,33 @@ class S3SyncServiceProviderTest extends TestCase
         Storage::disk('s3')->put('outside/ignored.txt', 'outside');
 
         self::assertSame(['local' => 2, 'bucket' => 2], app(SyncManager::class)->globalFileCounts($settings));
+    }
+
+    public function test_global_file_count_job_caches_results_and_releases_its_refresh_lock(): void
+    {
+        $this->configureFakeSyncDisks();
+        $settings = new S3SyncSetting([
+            'source_disk' => 'local-source',
+            'driver' => 's3',
+            'key' => 'fake-key',
+            'secret' => 'fake-secret',
+            'region' => 'test-region',
+            'bucket' => 'test-bucket',
+            'root' => 'backup',
+        ]);
+        $settings->save();
+        Storage::disk('local-source')->put('one.txt', 'one');
+        Storage::disk('s3')->put('backup/one.txt', 'one');
+        cache()->put('s3-sync.global-counts.refreshing.local-source', true);
+
+        app(RefreshGlobalFileCountsJob::class, ['disk' => 'local-source'])
+            ->handle(app(SyncManager::class), app(\Illuminate\Contracts\Cache\Repository::class));
+
+        $counts = cache()->get('s3-sync.global-counts.local-source');
+        self::assertSame(1, $counts['local']);
+        self::assertSame(1, $counts['bucket']);
+        self::assertArrayHasKey('generated_at', $counts);
+        self::assertFalse(cache()->has('s3-sync.global-counts.refreshing.local-source'));
     }
 
     public function test_bulk_sync_uploads_local_only_files_and_does_not_remove_bucket_only_objects(): void

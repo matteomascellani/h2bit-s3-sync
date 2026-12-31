@@ -62,6 +62,9 @@
                 <div class="notice"><strong>Disco locale</strong><br>{{ number_format($syncGlobalFileCounts['local']) }} file</div>
                 <div class="notice"><strong>Bucket (prefisso {{ $settings->root ?: '/' }})</strong><br>{{ number_format($syncGlobalFileCounts['bucket']) }} oggetti</div>
             </div>
+            <p class="muted">Conteggi aggiornati in background il {{ \Illuminate\Support\Carbon::createFromTimestamp($syncGlobalFileCounts['generated_at'])->format('d/m/Y H:i') }}.</p>
+        @else
+            <div class="notice">Conteggio globale di locale e bucket in aggiornamento in background; la pagina non attende la scansione completa.</div>
         @endif
         <p class="muted">Analisi SHA-256 · Non allineati nell’inventario mostrato: {{ ($syncStatusCounts['local_only'] ?? 0) + ($syncStatusCounts['local_changed'] ?? 0) + ($syncStatusCounts['remote_changed'] ?? 0) + ($syncStatusCounts['different'] ?? 0) }} · Solo bucket nell’inventario mostrato: {{ $syncStatusCounts['remote_only'] ?? 0 }}. Il riepilogo locale/bucket conta tutti i file e gli oggetti; la tabella resta limitata a {{ $syncMaxListedFiles }} elementi. Il sync in blocco scansiona il disco locale, ma non ricarica i file già identici sul bucket e aggiorna quelli realmente diversi; non elimina oggetti remoti.</p>
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace H2bit\S3Sync\Http\Controllers;
 
 use H2bit\S3Sync\Database\S3SyncSetting;
+use H2bit\S3Sync\Jobs\RefreshGlobalFileCountsJob;
 use H2bit\S3Sync\Jobs\SyncUnsyncedFilesJob;
 use H2bit\S3Sync\Services\SyncManager;
 use Illuminate\Http\RedirectResponse;
@@ -33,8 +34,26 @@ class SettingsController
         $maxFiles = max(1, (int) config('s3-sync.sync.max_listed_files', 5000));
 
         if ($destinationConfigured) {
+            $countsKey = 's3-sync.global-counts.' . $settings->source_disk;
+            $counts = Cache::get($countsKey);
+            $globalFileCounts = is_array($counts) ? $counts : null;
+            $countsAreStale = !is_array($counts)
+                || !isset($counts['generated_at'])
+                || (int) $counts['generated_at'] < now()->subMinutes(15)->timestamp;
+
+            if ($countsAreStale) {
+                $refreshLock = 's3-sync.global-counts.refreshing.' . $settings->source_disk;
+                if (Cache::add($refreshLock, true, now()->addHours(2))) {
+                    try {
+                        RefreshGlobalFileCountsJob::dispatch($settings->source_disk);
+                    } catch (\Throwable $exception) {
+                        Cache::forget($refreshLock);
+                        report($exception);
+                    }
+                }
+            }
+
             try {
-                $globalFileCounts = $this->syncManager->globalFileCounts($settings);
                 $allFiles = $this->syncManager->inventory($settings, $maxFiles);
                 $totalFiles = count($allFiles);
                 $files = $allFiles;
@@ -51,7 +70,6 @@ class SettingsController
                 $files = [];
                 $totalFiles = 0;
                 $statusCounts = [];
-                $globalFileCounts = null;
                 $inventoryError = 'Impossibile leggere o analizzare il bucket. Verifica adapter S3, endpoint, regione e credenziali; nessun file locale è stato modificato.';
             }
         }

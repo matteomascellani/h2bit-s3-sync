@@ -41,7 +41,9 @@ class RefreshGlobalFileCountsJob implements ShouldQueue
             throw new RuntimeException('S3 Sync settings are not configured for the tracked disk.');
         }
 
-        $counts = $sync->globalFileCounts($settings);
+        $counts = method_exists($sync, 'globalFileCounts')
+            ? $sync->globalFileCounts($settings)
+            : $this->countFilesUsingDisks($sync, $settings);
         $cache->put($this->countsKey(), [...$counts, 'generated_at' => now()->timestamp], now()->addDay());
         $cache->forget($lockKey);
     }
@@ -59,5 +61,36 @@ class RefreshGlobalFileCountsJob implements ShouldQueue
     private function lockKey(): string
     {
         return 's3-sync.global-counts.refreshing.' . $this->disk;
+    }
+
+    /** @return array{local: int, bucket: int} */
+    private function countFilesUsingDisks(SyncManager $sync, S3SyncSetting $settings): array
+    {
+        $localCount = 0;
+        foreach ($sync->localDisk($settings)->getDriver()->listContents('', true) as $entry) {
+            if ($entry->isFile()) {
+                $localCount++;
+            }
+        }
+
+        $bucketCount = 0;
+        $prefix = trim((string) $settings->root, '/');
+        foreach ($sync->destinationDisk($settings)->getDriver()->listContents($prefix, true) as $entry) {
+            if (!$entry->isFile()) {
+                continue;
+            }
+
+            $path = $entry->path();
+            if ($prefix !== '' && !str_starts_with($path, $prefix . '/')) {
+                continue;
+            }
+
+            $relativePath = $prefix === '' ? $path : ltrim(substr($path, strlen($prefix)), '/');
+            if ($relativePath !== '' && !in_array('..', explode('/', $relativePath), true)) {
+                $bucketCount++;
+            }
+        }
+
+        return ['local' => $localCount, 'bucket' => $bucketCount];
     }
 }

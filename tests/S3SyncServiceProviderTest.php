@@ -118,6 +118,27 @@ class S3SyncServiceProviderTest extends TestCase
         $disk->deleteDirectory('inventory');
     }
 
+    public function test_global_file_counts_are_not_limited_by_the_inventory_limit(): void
+    {
+        $this->configureFakeSyncDisks();
+        $settings = new S3SyncSetting([
+            'source_disk' => 'local-source',
+            'driver' => 's3',
+            'key' => 'fake-key',
+            'secret' => 'fake-secret',
+            'region' => 'test-region',
+            'bucket' => 'test-bucket',
+            'root' => 'backup',
+        ]);
+        Storage::disk('local-source')->put('one.txt', 'one');
+        Storage::disk('local-source')->put('two.txt', 'two');
+        Storage::disk('s3')->put('backup/one.txt', 'one');
+        Storage::disk('s3')->put('backup/remote-only.txt', 'remote');
+        Storage::disk('s3')->put('outside/ignored.txt', 'outside');
+
+        self::assertSame(['local' => 2, 'bucket' => 2], app(SyncManager::class)->globalFileCounts($settings));
+    }
+
     public function test_bulk_sync_uploads_local_only_files_and_does_not_remove_bucket_only_objects(): void
     {
         $this->configureFakeSyncDisks();
@@ -148,10 +169,11 @@ class S3SyncServiceProviderTest extends TestCase
             ->handle(app(SyncManager::class), app(\Illuminate\Contracts\Cache\Repository::class));
 
         self::assertSame('local', Storage::disk('s3')->get('media/local.txt'));
-        self::assertSame('old-remote-content', Storage::disk('s3')->get('media/already-synced.txt'));
+        self::assertSame('new-local-content', Storage::disk('s3')->get('media/already-synced.txt'));
         self::assertSame('keep-me', Storage::disk('s3')->get('media/remote-only.txt'));
         self::assertSame('completed', cache()->get('s3-sync.bulk.' . $operationId)['status']);
         self::assertSame(2, cache()->get('s3-sync.bulk.' . $operationId)['processed']);
+        self::assertSame(2, cache()->get('s3-sync.bulk.' . $operationId)['uploaded']);
     }
 
     private function configureFakeSyncDisks(): void

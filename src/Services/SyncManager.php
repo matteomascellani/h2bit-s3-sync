@@ -129,6 +129,37 @@ class SyncManager
         return array_slice($inventory, 0, max(0, $limit));
     }
 
+    /** @return array{local: int, bucket: int} */
+    public function globalFileCounts(S3SyncSetting $settings): array
+    {
+        $localCount = 0;
+        foreach ($this->localDisk($settings)->getDriver()->listContents('', true) as $entry) {
+            if ($entry->isFile()) {
+                $localCount++;
+            }
+        }
+
+        $bucketCount = 0;
+        $prefix = trim((string) $settings->root, '/');
+        foreach ($this->destinationDisk($settings)->getDriver()->listContents($prefix, true) as $entry) {
+            if (!$entry->isFile()) {
+                continue;
+            }
+
+            $path = $entry->path();
+            if ($prefix !== '' && !str_starts_with($path, $prefix . '/')) {
+                continue;
+            }
+
+            $relativePath = $prefix === '' ? $path : ltrim(substr($path, strlen($prefix)), '/');
+            if ($relativePath !== '' && !in_array('..', explode('/', $relativePath), true)) {
+                $bucketCount++;
+            }
+        }
+
+        return ['local' => $localCount, 'bucket' => $bucketCount];
+    }
+
     public function analyze(S3SyncSetting $settings, array $paths): array
     {
         $local = $this->localDisk($settings);

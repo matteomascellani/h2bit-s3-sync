@@ -28,11 +28,13 @@ class SettingsController
         $files = [];
         $totalFiles = 0;
         $statusCounts = [];
+        $globalFileCounts = null;
         $inventoryError = null;
         $maxFiles = max(1, (int) config('s3-sync.sync.max_listed_files', 5000));
 
         if ($destinationConfigured) {
             try {
+                $globalFileCounts = $this->syncManager->globalFileCounts($settings);
                 $allFiles = $this->syncManager->inventory($settings, $maxFiles);
                 $totalFiles = count($allFiles);
                 $files = $allFiles;
@@ -49,6 +51,7 @@ class SettingsController
                 $files = [];
                 $totalFiles = 0;
                 $statusCounts = [];
+                $globalFileCounts = null;
                 $inventoryError = 'Impossibile leggere o analizzare il bucket. Verifica adapter S3, endpoint, regione e credenziali; nessun file locale è stato modificato.';
             }
         }
@@ -65,6 +68,7 @@ class SettingsController
             'syncFiles' => $files,
             'syncTotalFiles' => $totalFiles,
             'syncStatusCounts' => $statusCounts,
+            'syncGlobalFileCounts' => $globalFileCounts,
             'syncMaxListedFiles' => $maxFiles,
             'syncInventoryError' => $inventoryError,
             'syncAdapterAvailable' => class_exists(\League\Flysystem\AwsS3V3\PortableVisibilityConverter::class),

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace H2bit\S3Sync\Jobs;
 
 use H2bit\S3Sync\Database\S3SyncSetting;
-use H2bit\S3Sync\Database\S3SyncFile;
 use H2bit\S3Sync\Services\SyncManager;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Cache\Repository as CacheRepository;
@@ -25,9 +24,11 @@ class SyncUnsyncedFilesJob implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
-    public int $tries = 1;
+    public int $tries = 3;
 
     public int $timeout = 3600;
+
+    public array $backoff = [60, 300];
 
     public function __construct(
         public readonly string $disk,
@@ -88,33 +89,30 @@ class SyncUnsyncedFilesJob implements ShouldQueue
 
     private function processChunk(SyncManager $sync, S3SyncSetting $settings, array $paths, array $state): array
     {
-        $alreadySynced = S3SyncFile::query()
-            ->where('source_disk', $this->disk)
-            ->whereIn('path', $paths)
-            ->whereNotNull('last_synced_at')
-            ->pluck('path')
-            ->all();
-        $alreadySynced = array_fill_keys($alreadySynced, true);
-        $pending = [];
+        try {
+            $analysis = $sync->analyze($settings, $paths);
+        } catch (Throwable) {
+            $state['failed'] += count($paths);
+            $state['processed'] += count($paths);
+            return $state;
+        }
 
-        foreach ($paths as $path) {
-            if (isset($alreadySynced[$path])) {
+        $pending = [];
+        foreach ($analysis as $item) {
+            if ($item['status'] === 'synced') {
                 $state['unchanged']++;
-                $state['processed']++;
                 continue;
             }
-            $pending[] = $path;
+            $pending[] = $item['path'];
         }
 
         if ($pending !== []) {
-            // upload() compares local and remote hashes and records last_synced_at
-            // for both identical files and successful uploads.
             $result = $sync->upload($settings, $pending, true);
             $state['uploaded'] += $result['uploaded'];
             $state['unchanged'] += $result['unchanged'];
             $state['failed'] += $result['failed'];
-            $state['processed'] += count($pending);
         }
+        $state['processed'] += count($paths);
 
         return $state;
     }

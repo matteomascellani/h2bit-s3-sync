@@ -57,7 +57,13 @@
     @if (request('tab') === 'sync' && $destinationConfigured)
         <h2>File sorgente</h2>
         <p>Disco locale: <strong>{{ $settings->source_disk }}</strong> · {{ $syncTotalFiles }} elementi nell’inventario mostrato (limite visualizzazione: {{ $syncMaxListedFiles }}).</p>
-        <p class="muted">Analisi SHA-256 · Non allineati: {{ ($syncStatusCounts['local_only'] ?? 0) + ($syncStatusCounts['local_changed'] ?? 0) + ($syncStatusCounts['remote_changed'] ?? 0) + ($syncStatusCounts['different'] ?? 0) }} · Solo bucket: {{ $syncStatusCounts['remote_only'] ?? 0 }}. Il comando in blocco scansiona tutto il disco locale, non solo l’elenco mostrato; aggiorna nel bucket i file locali non identici e non elimina oggetti remoti.</p>
+        @if ($syncGlobalFileCounts)
+            <div class="row" aria-label="Riepilogo globale file">
+                <div class="notice"><strong>Disco locale</strong><br>{{ number_format($syncGlobalFileCounts['local']) }} file</div>
+                <div class="notice"><strong>Bucket (prefisso {{ $settings->root ?: '/' }})</strong><br>{{ number_format($syncGlobalFileCounts['bucket']) }} oggetti</div>
+            </div>
+        @endif
+        <p class="muted">Analisi SHA-256 · Non allineati nell’inventario mostrato: {{ ($syncStatusCounts['local_only'] ?? 0) + ($syncStatusCounts['local_changed'] ?? 0) + ($syncStatusCounts['remote_changed'] ?? 0) + ($syncStatusCounts['different'] ?? 0) }} · Solo bucket nell’inventario mostrato: {{ $syncStatusCounts['remote_only'] ?? 0 }}. Il riepilogo locale/bucket conta tutti i file e gli oggetti; la tabella resta limitata a {{ $syncMaxListedFiles }} elementi. Il sync in blocco scansiona il disco locale, ma non ricarica i file già identici sul bucket e aggiorna quelli realmente diversi; non elimina oggetti remoti.</p>
 
         <div class="s3-sync-toolbar">
             <input id="s3-sync-filter" type="search" placeholder="Filtra per percorso o stato…" aria-label="Filtra file">

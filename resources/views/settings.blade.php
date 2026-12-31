@@ -66,7 +66,7 @@
         @else
             <div class="notice">Conteggio globale di locale e bucket in aggiornamento in background; la pagina non attende la scansione completa.</div>
         @endif
-        <p class="muted">Analisi SHA-256 · Non allineati nell’inventario mostrato: {{ ($syncStatusCounts['local_only'] ?? 0) + ($syncStatusCounts['local_changed'] ?? 0) + ($syncStatusCounts['remote_changed'] ?? 0) + ($syncStatusCounts['different'] ?? 0) }} · Solo bucket nell’inventario mostrato: {{ $syncStatusCounts['remote_only'] ?? 0 }}. Il riepilogo locale/bucket conta tutti i file e gli oggetti; la tabella resta limitata a {{ $syncMaxListedFiles }} elementi. Il sync in blocco scansiona il disco locale, ma non ricarica i file già identici sul bucket e aggiorna quelli realmente diversi; non elimina oggetti remoti.</p>
+        <p class="muted">Non allineati nell’inventario mostrato: {{ ($syncStatusCounts['local_only'] ?? 0) + ($syncStatusCounts['local_changed'] ?? 0) + ($syncStatusCounts['remote_changed'] ?? 0) + ($syncStatusCounts['different'] ?? 0) }} · Solo bucket nell’inventario mostrato: {{ $syncStatusCounts['remote_only'] ?? 0 }}. Il riepilogo locale/bucket conta tutti i file e gli oggetti; la tabella resta limitata a {{ $syncMaxListedFiles }} elementi. Nel bulk, i file con fingerprint locale invariata vengono saltati senza rileggere il bucket; file nuovi o modificati vengono verificati e aggiornati. Modifiche manuali al bucket non vengono rilevate dal fast-path. Gli oggetti remoti non vengono eliminati.</p>
 
         <div class="s3-sync-toolbar">
             <input id="s3-sync-filter" type="search" placeholder="Filtra per percorso o stato…" aria-label="Filtra file">
@@ -141,13 +141,17 @@
                         const response = await fetch(progress.dataset.url, { headers: { 'Accept': 'application/json' } });
                         if (!response.ok) throw new Error('status');
                         const state = await response.json();
-                        const percentage = state.total ? Math.round((state.processed / state.total) * 100) : 0;
-                        bar.value = percentage;
+                        if (state.total) {
+                            bar.max = state.total;
+                            bar.value = Math.min(state.processed, state.total);
+                        } else {
+                            bar.removeAttribute('value');
+                        }
                         label.textContent = state.status === 'completed'
-                            ? `Completato: ${state.uploaded} caricati, ${state.unchanged} invariati, ${state.failed} errori.`
+                            ? `Completato: ${state.processed} elaborati, ${state.uploaded} caricati, ${state.unchanged} invariati, ${state.failed} errori.`
                             : state.status === 'failed'
                                 ? (state.message || 'Sincronizzazione non completata.')
-                                : `${state.status === 'queued' ? 'In coda' : 'In corso'}: ${state.processed}/${state.total} · ${state.uploaded} caricati · ${state.failed} errori`;
+                                : `${state.status === 'queued' ? 'In coda' : 'In corso'}: ${state.processed} elaborati, ${state.discovered || 0} individuati${state.total ? `/${state.total} attesi` : ''} · ${state.uploaded} caricati · ${state.unchanged} invariati · ${state.failed} errori`;
                         if (state.status === 'completed' || state.status === 'failed') return;
                         window.setTimeout(poll, 1200);
                     } catch (_) {

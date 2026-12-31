@@ -58,7 +58,19 @@ class SyncUnsyncedFilesJob implements ShouldQueue
         }
 
         try {
-            $state = ['status' => 'running', 'total' => 0, 'processed' => 0, 'uploaded' => 0, 'unchanged' => 0, 'failed' => 0];
+            $globalCounts = $cache->get('s3-sync.global-counts.' . $this->disk);
+            $expectedTotal = is_array($globalCounts) && isset($globalCounts['local'])
+                ? (int) $globalCounts['local']
+                : null;
+            $state = [
+                'status' => 'running',
+                'total' => $expectedTotal,
+                'discovered' => 0,
+                'processed' => 0,
+                'uploaded' => 0,
+                'unchanged' => 0,
+                'failed' => 0,
+            ];
             $this->store($cache, $state);
             $chunk = [];
             foreach ($sync->localDisk($settings)->getDriver()->listContents('', true) as $entry) {
@@ -66,7 +78,7 @@ class SyncUnsyncedFilesJob implements ShouldQueue
                     continue;
                 }
                 $chunk[] = $entry->path();
-                $state['total']++;
+                $state['discovered']++;
                 if (count($chunk) < 25) {
                     continue;
                 }
@@ -80,6 +92,7 @@ class SyncUnsyncedFilesJob implements ShouldQueue
                 $this->store($cache, $state);
             }
 
+            $state['total'] = $state['discovered'];
             $state['status'] = 'completed';
             $this->store($cache, $state);
         } finally {
@@ -90,28 +103,16 @@ class SyncUnsyncedFilesJob implements ShouldQueue
     private function processChunk(SyncManager $sync, S3SyncSetting $settings, array $paths, array $state): array
     {
         try {
-            $analysis = $sync->analyze($settings, $paths);
+            $result = $sync->syncBulkChunk($settings, $paths);
         } catch (Throwable) {
             $state['failed'] += count($paths);
             $state['processed'] += count($paths);
             return $state;
         }
 
-        $pending = [];
-        foreach ($analysis as $item) {
-            if ($item['status'] === 'synced') {
-                $state['unchanged']++;
-                continue;
-            }
-            $pending[] = $item['path'];
-        }
-
-        if ($pending !== []) {
-            $result = $sync->upload($settings, $pending, true);
-            $state['uploaded'] += $result['uploaded'];
-            $state['unchanged'] += $result['unchanged'];
-            $state['failed'] += $result['failed'];
-        }
+        $state['uploaded'] += $result['uploaded'];
+        $state['unchanged'] += $result['unchanged'];
+        $state['failed'] += $result['failed'];
         $state['processed'] += count($paths);
 
         return $state;

@@ -167,6 +167,59 @@ class S3SyncServiceProviderTest extends TestCase
         self::assertFalse(cache()->has('s3-sync.global-counts.refreshing.local-source'));
     }
 
+    public function test_bulk_chunk_skips_files_with_matching_local_fingerprint(): void
+    {
+        $this->configureFakeSyncDisks();
+        $settings = new S3SyncSetting([
+            'source_disk' => 'local-source',
+            'driver' => 's3',
+            'key' => 'fake-key',
+            'secret' => 'fake-secret',
+            'region' => 'test-region',
+            'bucket' => 'test-bucket',
+            'root' => '',
+        ]);
+        $settings->save();
+        Storage::disk('local-source')->put('media/already-synced.txt', 'same-content');
+        $manager = app(SyncManager::class);
+        self::assertSame(1, $manager->upload($settings, ['media/already-synced.txt'])['uploaded']);
+
+        $result = $manager->syncBulkChunk($settings, ['media/already-synced.txt']);
+
+        self::assertSame(['uploaded' => 0, 'unchanged' => 1, 'failed' => 0], $result);
+        self::assertSame('same-content', Storage::disk('s3')->get('media/already-synced.txt'));
+    }
+
+    public function test_bulk_chunk_backfills_legacy_manifest_without_uploading_matching_local_file(): void
+    {
+        $this->configureFakeSyncDisks();
+        $settings = new S3SyncSetting([
+            'source_disk' => 'local-source',
+            'driver' => 's3',
+            'key' => 'fake-key',
+            'secret' => 'fake-secret',
+            'region' => 'test-region',
+            'bucket' => 'test-bucket',
+            'root' => '',
+        ]);
+        $settings->save();
+        Storage::disk('local-source')->put('media/legacy.txt', 'baseline-content');
+        Storage::disk('s3')->put('media/legacy.txt', 'baseline-content');
+        $manifest = S3SyncFile::query()->create([
+            'source_disk' => 'local-source',
+            'path' => 'media/legacy.txt',
+            'last_synced_hash' => hash('sha256', 'baseline-content'),
+            'last_synced_at' => now(),
+        ]);
+
+        $result = app(SyncManager::class)->syncBulkChunk($settings, ['media/legacy.txt']);
+
+        self::assertSame(['uploaded' => 0, 'unchanged' => 1, 'failed' => 0], $result);
+        self::assertNotNull($manifest->fresh()->local_size);
+        self::assertNotNull($manifest->fresh()->local_last_modified);
+        self::assertSame('baseline-content', Storage::disk('s3')->get('media/legacy.txt'));
+    }
+
     public function test_bulk_sync_uploads_local_only_files_and_does_not_remove_bucket_only_objects(): void
     {
         $this->configureFakeSyncDisks();

@@ -201,6 +201,62 @@ class SyncManager
         return $results;
     }
 
+    /** @return array{uploaded: int, unchanged: int, failed: int} */
+    public function syncBulkChunk(S3SyncSetting $settings, array $paths): array
+    {
+        $local = $this->localDisk($settings);
+        $baselines = S3SyncFile::query()
+            ->where('source_disk', $settings->source_disk)
+            ->whereIn('path', $paths)
+            ->get(['path', 'last_synced_hash', 'local_size', 'local_last_modified'])
+            ->keyBy('path');
+
+        $pending = [];
+        $unchanged = 0;
+        foreach ($paths as $path) {
+            $baseline = $baselines->get($path);
+            if (!$local->exists($path) || $local->directoryExists($path)) {
+                $pending[] = $path;
+                continue;
+            }
+
+            try {
+                $size = $local->size($path);
+                $lastModified = $local->lastModified($path);
+                if ($baseline && $baseline->last_synced_hash
+                    && $baseline->local_size !== null && $baseline->local_last_modified !== null
+                    && (int) $baseline->local_size === $size
+                    && (int) $baseline->local_last_modified === $lastModified) {
+                    $unchanged++;
+                    continue;
+                }
+
+                // Backfill rows from older package versions without downloading/hashing the S3 object.
+                if ($baseline && $baseline->last_synced_hash
+                    && ($baseline->local_size === null || $baseline->local_last_modified === null)
+                    && hash_equals((string) $baseline->last_synced_hash, $this->hash($local, $path))) {
+                    $this->recordSynced($settings, $path, (string) $baseline->last_synced_hash);
+                    $unchanged++;
+                    continue;
+                }
+            } catch (\Throwable) {
+                // If metadata is unavailable, fall back to content comparison/upload.
+            }
+
+            $pending[] = $path;
+        }
+
+        $result = $pending === []
+            ? ['uploaded' => 0, 'unchanged' => 0, 'failed' => 0]
+            : $this->upload($settings, $pending, true);
+
+        return [
+            'uploaded' => $result['uploaded'],
+            'unchanged' => $unchanged + $result['unchanged'],
+            'failed' => $result['failed'],
+        ];
+    }
+
     public function analyzeInventory(S3SyncSetting $settings, int $limit = 5000): array
     {
         return $this->analyze($settings, array_column($this->inventory($settings, $limit), 'path'));
@@ -350,9 +406,18 @@ class SyncManager
 
     private function recordSynced(S3SyncSetting $settings, string $path, string $hash): void
     {
+        $local = $this->localDisk($settings);
+        $localSize = $local->exists($path) && !$local->directoryExists($path) ? $local->size($path) : null;
+        $localLastModified = $localSize === null ? null : $local->lastModified($path);
+
         S3SyncFile::query()->updateOrCreate(
             ['source_disk' => $settings->source_disk, 'path' => $path],
-            ['last_synced_hash' => $hash, 'last_synced_at' => now()]
+            [
+                'last_synced_hash' => $hash,
+                'last_synced_at' => now(),
+                'local_size' => $localSize,
+                'local_last_modified' => $localLastModified,
+            ]
         );
     }
 

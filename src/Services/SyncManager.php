@@ -205,6 +205,8 @@ class SyncManager
     public function syncBulkChunk(S3SyncSetting $settings, array $paths): array
     {
         $local = $this->localDisk($settings);
+        $remote = $this->destinationDisk($settings);
+        $prefix = trim((string) $settings->root, '/');
         $baselines = S3SyncFile::query()
             ->where('source_disk', $settings->source_disk)
             ->whereIn('path', $paths)
@@ -227,17 +229,21 @@ class SyncManager
                     && $baseline->local_size !== null && $baseline->local_last_modified !== null
                     && (int) $baseline->local_size === $size
                     && (int) $baseline->local_last_modified === $lastModified) {
-                    $unchanged++;
-                    continue;
+                    if ($remote->exists($this->targetPath($prefix, $path))) {
+                        $unchanged++;
+                        continue;
+                    }
                 }
 
-                // Backfill rows from older package versions without downloading/hashing the S3 object.
+                // Backfill old manifest rows, but only skip when the remote object exists.
                 if ($baseline && $baseline->last_synced_hash
                     && ($baseline->local_size === null || $baseline->local_last_modified === null)
                     && hash_equals((string) $baseline->last_synced_hash, $this->hash($local, $path))) {
-                    $this->recordSynced($settings, $path, (string) $baseline->last_synced_hash);
-                    $unchanged++;
-                    continue;
+                    if ($remote->exists($this->targetPath($prefix, $path))) {
+                        $this->recordSynced($settings, $path, (string) $baseline->last_synced_hash);
+                        $unchanged++;
+                        continue;
+                    }
                 }
             } catch (\Throwable) {
                 // If metadata is unavailable, fall back to content comparison/upload.

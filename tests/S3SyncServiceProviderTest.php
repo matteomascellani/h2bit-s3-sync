@@ -220,6 +220,35 @@ class S3SyncServiceProviderTest extends TestCase
         self::assertSame('baseline-content', Storage::disk('s3')->get('media/legacy.txt'));
     }
 
+    public function test_bulk_chunk_reuploads_synced_manifest_file_when_remote_object_is_missing(): void
+    {
+        $this->configureFakeSyncDisks();
+        $settings = new S3SyncSetting([
+            'source_disk' => 'local-source',
+            'driver' => 's3',
+            'key' => 'fake-key',
+            'secret' => 'fake-secret',
+            'region' => 'test-region',
+            'bucket' => 'test-bucket',
+            'root' => '',
+        ]);
+        $settings->save();
+        Storage::disk('local-source')->put('media/missing-remote.txt', 'should-exist-remotely');
+        S3SyncFile::query()->create([
+            'source_disk' => 'local-source',
+            'path' => 'media/missing-remote.txt',
+            'last_synced_hash' => hash('sha256', 'should-exist-remotely'),
+            'last_synced_at' => now(),
+            'local_size' => strlen('should-exist-remotely'),
+            'local_last_modified' => Storage::disk('local-source')->lastModified('media/missing-remote.txt'),
+        ]);
+
+        $result = app(SyncManager::class)->syncBulkChunk($settings, ['media/missing-remote.txt']);
+
+        self::assertSame(['uploaded' => 1, 'unchanged' => 0, 'failed' => 0], $result);
+        self::assertSame('should-exist-remotely', Storage::disk('s3')->get('media/missing-remote.txt'));
+    }
+
     public function test_bulk_sync_uploads_local_only_files_and_does_not_remove_bucket_only_objects(): void
     {
         $this->configureFakeSyncDisks();
@@ -238,6 +267,11 @@ class S3SyncServiceProviderTest extends TestCase
         Storage::disk('local-source')->put('media/already-synced.txt', 'new-local-content');
         Storage::disk('s3')->put('media/already-synced.txt', 'old-remote-content');
         Storage::disk('s3')->put('media/remote-only.txt', 'keep-me');
+        cache()->put('s3-sync.global-counts.local-source', [
+            'local' => 275,
+            'bucket' => 67,
+            'generated_at' => now()->subHour()->timestamp,
+        ]);
         S3SyncFile::query()->create([
             'source_disk' => 'local-source',
             'path' => 'media/already-synced.txt',
@@ -255,6 +289,8 @@ class S3SyncServiceProviderTest extends TestCase
         self::assertSame('completed', cache()->get('s3-sync.bulk.' . $operationId)['status']);
         self::assertSame(2, cache()->get('s3-sync.bulk.' . $operationId)['processed']);
         self::assertSame(2, cache()->get('s3-sync.bulk.' . $operationId)['uploaded']);
+        self::assertSame(2, cache()->get('s3-sync.bulk.' . $operationId)['discovered']);
+        self::assertSame(2, cache()->get('s3-sync.bulk.' . $operationId)['total']);
     }
 
     private function configureFakeSyncDisks(): void

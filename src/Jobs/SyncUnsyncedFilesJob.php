@@ -59,7 +59,9 @@ class SyncUnsyncedFilesJob implements ShouldQueue
 
         try {
             $globalCounts = $cache->get('s3-sync.global-counts.' . $this->disk);
-            $expectedTotal = is_array($globalCounts) && isset($globalCounts['local'])
+            $expectedTotal = is_array($globalCounts)
+                && isset($globalCounts['local'], $globalCounts['generated_at'])
+                && (int) $globalCounts['generated_at'] >= now()->subMinutes(15)->timestamp
                 ? (int) $globalCounts['local']
                 : null;
             $state = [

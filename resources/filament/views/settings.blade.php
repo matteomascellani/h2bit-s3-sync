@@ -1,20 +1,20 @@
 <x-filament-panels::page>
     <div class="space-y-6">
         <x-filament::tabs>
-            <x-filament::tabs.item tag="a" :active="request()->query('tab', 'settings') !== 'sync'" :href="request()->url()">
+            <x-filament::tabs.item tag="a" :active="$this->tab === 'settings'" :href="\H2bit\S3Sync\Filament\Pages\Settings::getUrl()">
                 Settings
             </x-filament::tabs.item>
             @if ($this->destinationConfigured)
-                <x-filament::tabs.item tag="a" :active="request()->query('tab') === 'sync'" :href="request()->fullUrlWithQuery(['tab' => 'sync'])">
+                <x-filament::tabs.item tag="a" :active="$this->tab === 'sync'" :href="\H2bit\S3Sync\Filament\Pages\Settings::getUrl(['tab' => 'sync'])">
                     Manage sync
                 </x-filament::tabs.item>
             @endif
-            <x-filament::tabs.item tag="a" :active="request()->query('tab') === 'info'" :href="request()->fullUrlWithQuery(['tab' => 'info'])">
+            <x-filament::tabs.item tag="a" :active="$this->tab === 'info'" :href="\H2bit\S3Sync\Filament\Pages\Settings::getUrl(['tab' => 'info'])">
                 Information
             </x-filament::tabs.item>
         </x-filament::tabs>
 
-        @if (request()->query('tab') === 'info')
+        @if ($this->tab === 'info')
             <x-filament::section>
                 <x-slot name="heading">How S3 Sync works</x-slot>
                 <p class="mb-4">Files continue to be served from local storage. The S3-compatible bucket is a backup copy; this package does not redirect reads or change local URLs.</p>
@@ -37,7 +37,7 @@
                     <li>For files that existed before enabling the tracked disk, use Manage sync or <code>php artisan s3-sync:upload --all</code>.</li>
                 </ul>
             </x-filament::section>
-        @elseif (request()->query('tab') === 'sync' && $this->destinationConfigured)
+        @elseif ($this->tab === 'sync' && $this->destinationConfigured)
             @if ($this->syncResult)
                 <x-filament::section>
                     <p>Uploaded: {{ $this->syncResult['uploaded'] ?? $this->syncResult['restored'] ?? 0 }} · Unchanged: {{ $this->syncResult['unchanged'] ?? 0 }} · Skipped: {{ $this->syncResult['skipped'] ?? 0 }} · Failed: {{ $this->syncResult['failed'] ?? 0 }}</p>

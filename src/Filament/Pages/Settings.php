@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Url;
 
 class Settings extends Page implements HasForms
 {
@@ -35,6 +36,9 @@ class Settings extends Page implements HasForms
     protected static ?string $slug = 's3-sync-settings';
 
     protected static ?string $navigationGroup = 'Settings';
+
+    #[Url]
+    public string $tab = 'settings';
 
     public ?array $data = [];
 

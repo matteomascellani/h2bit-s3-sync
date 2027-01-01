@@ -20,12 +20,7 @@
         .s3-sync-tabs { display: flex; gap: 8px; border-bottom: 1px solid #cbd5e1; margin: 20px 0; }
         .s3-sync-tabs a { display: block; padding: 10px 14px; color: #334155; text-decoration: none; border-bottom: 3px solid transparent; }
         .s3-sync-tabs a.active { color: #1d4ed8; border-color: #1d4ed8; font-weight: 700; }
-        .s3-sync-table { width: 100%; border-collapse: collapse; }
-        .s3-sync-table th, .s3-sync-table td { text-align: left; padding: 10px; border-bottom: 1px solid #e2e8f0; overflow-wrap: anywhere; }
-        .s3-sync-table input { width: auto; }
         .s3-sync-toolbar { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; margin: 18px 0; }
-        .s3-sync-toolbar input { max-width: 360px; }
-        .s3-sync-toolbar select { width: auto; min-width: 180px; }
         .s3-sync-progress { display: none; padding: 14px; margin: 16px 0; border-radius: 6px; background: #eff6ff; }
         .s3-sync-progress progress { display: block; width: 100%; height: 16px; margin-top: 10px; }
         button { margin-top: 20px; padding: 11px 18px; border: 0; border-radius: 6px; background: #1d4ed8; color: white; font-weight: 700; cursor: pointer; }
@@ -55,8 +50,8 @@
     </nav>
 
     @if (request('tab') === 'sync' && $destinationConfigured)
-        <h2>File sorgente</h2>
-        <p>Disco locale: <strong>{{ $settings->source_disk }}</strong> · {{ $syncTotalFiles }} elementi nell’inventario mostrato (limite visualizzazione: {{ $syncMaxListedFiles }}).</p>
+        <h2>Stato della sincronizzazione</h2>
+        <p>Disco locale: <strong>{{ $settings->source_disk }}</strong></p>
         @if ($syncGlobalFileCounts)
             <div class="row" aria-label="Riepilogo globale file">
                 <div class="notice"><strong>Disco locale</strong><br>{{ number_format($syncGlobalFileCounts['local']) }} file</div>
@@ -66,24 +61,48 @@
         @else
             <div class="notice">Conteggio globale di locale e bucket in aggiornamento in background; la pagina non attende la scansione completa.</div>
         @endif
-        <p class="muted">Non allineati nell’inventario mostrato: {{ ($syncStatusCounts['local_only'] ?? 0) + ($syncStatusCounts['local_changed'] ?? 0) + ($syncStatusCounts['remote_changed'] ?? 0) + ($syncStatusCounts['different'] ?? 0) }} · Solo bucket nell’inventario mostrato: {{ $syncStatusCounts['remote_only'] ?? 0 }}. Il riepilogo locale/bucket conta tutti i file e gli oggetti; la tabella resta limitata a {{ $syncMaxListedFiles }} elementi. Nel bulk, i file con fingerprint locale invariata vengono saltati senza rileggere il bucket; file nuovi o modificati vengono verificati e aggiornati. Modifiche manuali al bucket non vengono rilevate dal fast-path. Gli oggetti remoti non vengono eliminati.</p>
+        <p class="muted">I conteggi indicano il numero totale di file locali e oggetti nel bucket; non sono un confronto uno-a-uno dei contenuti. Il sync bulk verifica la presenza degli oggetti remoti e carica quelli mancanti. Gli oggetti remoti non vengono eliminati.</p>
 
         <div class="s3-sync-toolbar">
-            <input id="s3-sync-filter" type="search" placeholder="Filtra per percorso o stato…" aria-label="Filtra file">
-            <select id="s3-sync-status-filter" aria-label="Filtra per stato">
-                <option value="">Tutti gli stati</option>
-                <option value="local_only">Solo locale</option>
-                <option value="local_changed">Locale modificato</option>
-                <option value="remote_changed">Bucket modificato</option>
-                <option value="different">Diversi</option>
-                <option value="synced">Allineati</option>
-                <option value="remote_only">Solo bucket</option>
-            </select>
             <form method="POST" action="{{ route('s3-sync.settings.sync-unsynced') }}" onsubmit="return confirm('Sincronizzare tutti i file locali non allineati? Le copie remote diverse verranno aggiornate con il contenuto locale.');">
                 @csrf
-                <button type="submit">Sincronizza tutti i non allineati</button>
+                <button type="submit">Verifica e sincronizza i media mancanti</button>
             </form>
         </div>
+
+        <h3>Controlla un file</h3>
+        <p class="muted">Inserisci il percorso relativo completo del file, ad esempio media/prodotto/foto.jpg. Il controllo verifica solo quel percorso e non scansiona il disco.</p>
+        <form method="GET" action="{{ route('s3-sync.settings.index') }}">
+            <input type="hidden" name="tab" value="sync">
+            <label for="s3-sync-file-search">Percorso file</label>
+            <input id="s3-sync-file-search" type="search" name="file" value="{{ $syncSearchPath }}" placeholder="media/percorso/nome-file.jpg" required maxlength="2048">
+            <button type="submit">Verifica file</button>
+        </form>
+
+        @if ($syncSearchResult)
+            <div class="notice">
+                <strong>{{ $syncSearchResult['path'] }}</strong><br>
+                Stato: <strong>{{ $syncSearchResult['status'] }}</strong><br>
+                Locale: {{ $syncSearchResult['local_size'] === null ? 'assente' : 'presente (' . number_format($syncSearchResult['local_size']) . ' B)' }}<br>
+                Bucket: {{ $syncSearchResult['remote_size'] === null ? 'assente' : 'presente (' . number_format($syncSearchResult['remote_size']) . ' B)' }}
+            </div>
+            @if ($syncSearchResult['local_size'] !== null)
+                <form method="POST" action="{{ route('s3-sync.settings.sync') }}" onsubmit="return confirm('Caricare o aggiornare questo file nel bucket?');">
+                    @csrf
+                    <input type="hidden" name="files[]" value="{{ $syncSearchResult['path'] }}">
+                    <input type="hidden" name="confirm" value="1">
+                    <button type="submit">Carica/aggiorna nel bucket</button>
+                </form>
+            @endif
+            @if ($syncSearchResult['remote_size'] !== null)
+                <form method="POST" action="{{ route('s3-sync.settings.restore') }}" onsubmit="return confirm('Ripristinare questo file dal bucket? I file locali diversi non verranno sovrascritti.');">
+                    @csrf
+                    <input type="hidden" name="files[]" value="{{ $syncSearchResult['path'] }}">
+                    <input type="hidden" name="confirm" value="1">
+                    <button type="submit">Ripristina dal bucket</button>
+                </form>
+            @endif
+        @endif
 
         @if (request('operation'))
             <div class="s3-sync-progress" id="s3-sync-progress" data-url="{{ route('s3-sync.settings.sync-progress', ['operation' => request('operation')]) }}" style="display:block">
@@ -92,46 +111,8 @@
             </div>
         @endif
 
-        @if ($syncFiles)
-            <form method="POST" action="{{ route('s3-sync.settings.sync') }}">
-                @csrf
-                <table class="s3-sync-table">
-                    <thead><tr><th>Seleziona</th><th>Percorso</th><th>Locale</th><th>Bucket</th><th>Stato</th></tr></thead>
-                    <tbody>
-                    @foreach ($syncFiles as $file)
-                        <tr data-sync-row data-search="{{ strtolower($file['path'] . ' ' . $file['status']) }}">
-                            <td><input type="checkbox" name="files[]" value="{{ $file['path'] }}" aria-label="Seleziona {{ $file['path'] }}"></td>
-                            <td>{{ $file['path'] }}</td>
-                            <td>{{ $file['size'] === null ? '—' : number_format($file['size']) . ' B' }}</td>
-                            <td>{{ ($file['remote_size'] ?? null) === null ? '—' : number_format($file['remote_size']) . ' B' }}</td>
-                            <td>{{ $file['status'] }}</td>
-                        </tr>
-                    @endforeach
-                    </tbody>
-                </table>
-                @error('files') <div class="field-error">{{ $message }}</div> @enderror
-                @error('confirm') <div class="field-error">{{ $message }}</div> @enderror
-                <label><input type="checkbox" name="confirm" value="1" required style="width:auto"> Confermo l’operazione selezionata sui file.</label>
-                <button type="submit" formaction="{{ route('s3-sync.settings.sync') }}">Carica selezionati nel bucket</button>
-                <button type="submit" formaction="{{ route('s3-sync.settings.restore') }}">Ripristina selezionati in locale</button>
-            </form>
-        @else
-            <p>Nessun file trovato sul disco sorgente.</p>
-        @endif
         <script>
             (() => {
-                const filter = document.getElementById('s3-sync-filter');
-                const statusFilter = document.getElementById('s3-sync-status-filter');
-                const applyFilter = () => {
-                    const query = filter.value.trim().toLowerCase();
-                    const status = statusFilter.value;
-                    document.querySelectorAll('[data-sync-row]').forEach(row => {
-                        row.hidden = !row.dataset.search.includes(query) || (status && row.dataset.status !== status);
-                    });
-                };
-                filter?.addEventListener('input', applyFilter);
-                statusFilter?.addEventListener('change', applyFilter);
-
                 const progress = document.getElementById('s3-sync-progress');
                 if (!progress) return;
                 const label = document.getElementById('s3-sync-progress-label');

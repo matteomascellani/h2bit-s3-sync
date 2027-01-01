@@ -26,12 +26,10 @@ class SettingsController
     {
         $settings = S3SyncSetting::query()->first();
         $destinationConfigured = $this->destinationConfigured($settings);
-        $files = [];
-        $totalFiles = 0;
-        $statusCounts = [];
         $globalFileCounts = null;
         $inventoryError = null;
-        $maxFiles = max(1, (int) config('s3-sync.sync.max_listed_files', 5000));
+        $searchPath = trim((string) request()->query('file', ''));
+        $searchResult = null;
 
         if ($destinationConfigured) {
             $countsKey = 's3-sync.global-counts.' . $settings->source_disk;
@@ -53,24 +51,18 @@ class SettingsController
                 }
             }
 
-            try {
-                $allFiles = $this->syncManager->inventory($settings, $maxFiles);
-                $totalFiles = count($allFiles);
-                $files = $allFiles;
-                foreach (array_chunk($files, 25) as $chunkIndex => $chunk) {
-                    $statuses = $this->syncManager->analyze($settings, array_column($chunk, 'path'));
-                    foreach ($chunk as $index => $file) {
-                        $files[$chunkIndex * 25 + $index] = [...$file, 'status' => $statuses[$index]['status'], 'remote_size' => $statuses[$index]['remote_size']];
+            if ($searchPath !== '') {
+                $normalizedPath = str_replace('\\', '/', $searchPath);
+                if (strlen($normalizedPath) > 2048 || str_starts_with($normalizedPath, '/')
+                    || in_array('..', explode('/', $normalizedPath), true)) {
+                    $inventoryError = 'Percorso non valido. Inserisci il percorso relativo completo del file.';
+                } else {
+                    try {
+                        $searchResult = $this->syncManager->analyze($settings, [$normalizedPath])[0] ?? null;
+                    } catch (\Throwable $exception) {
+                        $inventoryError = 'Impossibile verificare il file locale e il bucket. Controlla la connessione e riprova.';
                     }
                 }
-                foreach ($files as $file) {
-                    $statusCounts[$file['status']] = ($statusCounts[$file['status']] ?? 0) + 1;
-                }
-            } catch (\Throwable $exception) {
-                $files = [];
-                $totalFiles = 0;
-                $statusCounts = [];
-                $inventoryError = 'Impossibile leggere o analizzare il bucket. Verifica adapter S3, endpoint, regione e credenziali; nessun file locale è stato modificato.';
             }
         }
 
@@ -83,11 +75,9 @@ class SettingsController
             'trackedDiskReady' => config('filesystems.disks.' . config('s3-sync.tracked_disk', 'public') . '.driver') === 's3-sync-local',
             'credentialsConfigured' => (bool) ($settings && ($settings->key || $settings->secret)),
             'destinationConfigured' => $destinationConfigured,
-            'syncFiles' => $files,
-            'syncTotalFiles' => $totalFiles,
-            'syncStatusCounts' => $statusCounts,
+            'syncSearchPath' => $searchPath,
+            'syncSearchResult' => $searchResult,
             'syncGlobalFileCounts' => $globalFileCounts,
-            'syncMaxListedFiles' => $maxFiles,
             'syncInventoryError' => $inventoryError,
             'syncAdapterAvailable' => class_exists(\League\Flysystem\AwsS3V3\PortableVisibilityConverter::class),
             ...$this->adminLayoutOptions(),

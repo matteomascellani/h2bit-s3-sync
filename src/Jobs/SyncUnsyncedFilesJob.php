@@ -72,6 +72,7 @@ class SyncUnsyncedFilesJob implements ShouldQueue
                 'uploaded' => 0,
                 'unchanged' => 0,
                 'failed' => 0,
+                'errors' => [],
             ];
             $this->store($cache, $state);
             $chunk = [];
@@ -116,6 +117,7 @@ class SyncUnsyncedFilesJob implements ShouldQueue
         $state['unchanged'] += $result['unchanged'];
         $state['failed'] += $result['failed'];
         $state['processed'] += count($paths);
+        $state['errors'] = array_merge($state['errors'] ?? [], $result['errors'] ?? []);
 
         return $state;
     }

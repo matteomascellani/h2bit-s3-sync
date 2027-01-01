@@ -201,7 +201,7 @@ class SyncManager
         return $results;
     }
 
-    /** @return array{uploaded: int, unchanged: int, failed: int} */
+    /** @return array{uploaded: int, unchanged: int, failed: int, errors: array<int, array{path: string, message: string}>} */
     public function syncBulkChunk(S3SyncSetting $settings, array $paths): array
     {
         $local = $this->localDisk($settings);
@@ -253,14 +253,20 @@ class SyncManager
         }
 
         $result = $pending === []
-            ? ['uploaded' => 0, 'unchanged' => 0, 'failed' => 0]
+            ? ['uploaded' => 0, 'unchanged' => 0, 'failed' => 0, 'errors' => []]
             : $this->upload($settings, $pending, true);
 
-        return [
+        $summary = [
             'uploaded' => $result['uploaded'],
             'unchanged' => $unchanged + $result['unchanged'],
             'failed' => $result['failed'],
         ];
+
+        if ($result['errors'] !== []) {
+            $summary['errors'] = $result['errors'];
+        }
+
+        return $summary;
     }
 
     public function analyzeInventory(S3SyncSetting $settings, int $limit = 5000): array
@@ -272,12 +278,13 @@ class SyncManager
     {
         $local = $this->localDisk($settings);
         $remote = $this->destinationDisk($settings);
-        $result = ['uploaded' => 0, 'unchanged' => 0, 'failed' => 0];
+        $result = ['uploaded' => 0, 'unchanged' => 0, 'failed' => 0, 'errors' => []];
         $prefix = trim((string) $settings->root, '/');
 
         foreach ($this->safePaths($paths) as $path) {
             if (!$local->exists($path) || $local->directoryExists($path)) {
                 $result['failed']++;
+                $result['errors'][] = ['path' => $path, 'message' => 'File does not exist on the configured local disk.'];
                 continue;
             }
 
@@ -297,6 +304,7 @@ class SyncManager
                 $stream = $local->readStream($path);
                 if (!is_resource($stream)) {
                     $result['failed']++;
+                    $result['errors'][] = ['path' => $path, 'message' => 'Could not open the local file for reading.'];
                     continue;
                 }
                 try {
@@ -309,10 +317,30 @@ class SyncManager
                 $result['uploaded']++;
             } catch (\Throwable $exception) {
                 $result['failed']++;
+                $result['errors'][] = [
+                    'path' => $path,
+                    'message' => $this->safeTransferError($exception, $settings),
+                ];
             }
         }
 
         return $result;
+    }
+
+    private function safeTransferError(\Throwable $exception, S3SyncSetting $settings): string
+    {
+        $message = trim($exception->getMessage());
+        foreach ([$settings->key, $settings->secret] as $credential) {
+            if (is_string($credential) && $credential !== '') {
+                $message = str_replace($credential, '[redacted]', $message);
+            }
+        }
+
+        // Do not render URL query parameters or userinfo from provider exceptions.
+        $message = preg_replace('/(https?:\/\/)[^\s"\']+/i', '$1[redacted-url]', $message) ?? $message;
+        $message = preg_replace('/\s+/', ' ', $message);
+
+        return mb_substr($message !== '' ? $message : $exception::class, 0, 500);
     }
 
     public function restore(S3SyncSetting $settings, array $paths, bool $overwrite = false): array

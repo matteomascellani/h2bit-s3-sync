@@ -284,7 +284,7 @@ class Settings extends Page implements HasForms
 
         $this->bulkOperationId = (string) Str::uuid();
         Cache::put('s3-sync.bulk.' . $this->bulkOperationId, [
-            'status' => 'queued', 'total' => 0, 'processed' => 0, 'uploaded' => 0, 'unchanged' => 0, 'failed' => 0,
+            'status' => 'queued', 'total' => 0, 'processed' => 0, 'uploaded' => 0, 'unchanged' => 0, 'failed' => 0, 'errors' => [],
         ], now()->addDay());
         SyncUnsyncedFilesJob::dispatch($settings->source_disk, $this->bulkOperationId);
     }

@@ -158,10 +158,13 @@ class Settings extends Page implements HasForms
                 TextInput::make('region')->label('Region'),
                 TextInput::make('bucket')->label('Bucket'),
                 TextInput::make('endpoint')->label('Endpoint')->url(),
-                TextInput::make('root')->label('Destination prefix'),
+                TextInput::make('root')
+                    ->label('Destination prefix')
+                    ->autocomplete('off'),
                 TextInput::make('key')
                     ->label('Access key')
                     ->password()
+                    ->autocomplete('new-password')
                     ->revealable()
                     ->dehydrated(fn ($state): bool => filled($state))
                     ->helperText(fn (): string => $this->credentialsConfigured
@@ -170,6 +173,7 @@ class Settings extends Page implements HasForms
                 TextInput::make('secret')
                     ->label('Secret key')
                     ->password()
+                    ->autocomplete('new-password')
                     ->revealable()
                     ->dehydrated(fn ($state): bool => filled($state))
                     ->helperText(fn (): string => $this->credentialsConfigured

@@ -102,7 +102,7 @@
             @endunless
         </x-filament::section>
 
-        <form wire:submit="save" class="space-y-6">
+        <form wire:submit="save" autocomplete="off" class="space-y-6">
             {{ $this->form }}
 
             <x-filament::button type="submit">

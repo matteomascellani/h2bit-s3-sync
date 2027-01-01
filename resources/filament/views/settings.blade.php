@@ -47,9 +47,12 @@
             <x-filament::section>
                 <x-slot name="heading">Local and bucket files</x-slot>
                 <p class="mb-4 text-sm text-gray-600 dark:text-gray-300">{{ $this->syncTotalFiles }} entries. Serving stays local. Status uses SHA-256. Restore skips different local files; the source is never removed. Inventory display is capped at {{ config('s3-sync.sync.max_listed_files', 5000) }} entries.</p>
-                <div class="mb-4 flex flex-wrap items-center gap-3">
-                    <input type="search" data-sync-filter placeholder="Filter by path or status…" class="rounded-lg border-gray-300" oninput="const status = document.querySelector('[aria-label=\"Filter by status\"]').value; document.querySelectorAll('[data-sync-row]').forEach(row => row.hidden = (!!status && row.dataset.status !== status) || !row.dataset.search.includes(this.value.toLowerCase()))">
-                    <select class="rounded-lg border-gray-300" aria-label="Filter by status" onchange="document.querySelectorAll('[data-sync-row]').forEach(row => row.hidden = (!!this.value && row.dataset.status !== this.value) || !row.dataset.search.includes(document.querySelector('[data-sync-filter]').value.toLowerCase()))">
+                <div
+                    class="mb-4 flex flex-wrap items-center gap-3"
+                    x-data="{ filterRows() { const status = this.$refs.status.value; const search = this.$refs.search.value.toLowerCase(); document.querySelectorAll('[data-sync-row]').forEach(row => { row.hidden = (!!status && row.dataset.status !== status) || !row.dataset.search.includes(search) }) } }"
+                >
+                    <input type="search" x-ref="search" x-on:input="filterRows()" placeholder="Filter by path or status…" class="rounded-lg border-gray-300">
+                    <select x-ref="status" x-on:change="filterRows()" class="rounded-lg border-gray-300" aria-label="Filter by status">
                         <option value="">All states</option>
                         <option value="synced">Synced</option>
                         <option value="local_only">Local only</option>

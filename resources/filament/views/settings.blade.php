@@ -1,15 +1,15 @@
 <x-filament-panels::page>
     <div class="space-y-6">
         <x-filament::tabs>
-            <x-filament::tabs.item :active="request()->query('tab', 'settings') !== 'sync'" :href="request()->url()">
+            <x-filament::tabs.item tag="a" :active="request()->query('tab', 'settings') !== 'sync'" :href="request()->url()">
                 Settings
             </x-filament::tabs.item>
             @if ($this->destinationConfigured)
-                <x-filament::tabs.item :active="request()->query('tab') === 'sync'" :href="request()->url() . '?tab=sync'">
+                <x-filament::tabs.item tag="a" :active="request()->query('tab') === 'sync'" :href="request()->fullUrlWithQuery(['tab' => 'sync'])">
                     Manage sync
                 </x-filament::tabs.item>
             @endif
-            <x-filament::tabs.item :active="request()->query('tab') === 'info'" :href="request()->url() . '?tab=info'">
+            <x-filament::tabs.item tag="a" :active="request()->query('tab') === 'info'" :href="request()->fullUrlWithQuery(['tab' => 'info'])">
                 Information
             </x-filament::tabs.item>
         </x-filament::tabs>

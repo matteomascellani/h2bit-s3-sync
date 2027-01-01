@@ -211,7 +211,9 @@ class Settings extends Page implements HasForms
         $settings = S3SyncSetting::query()->first() ?? new S3SyncSetting();
         $settings->fill([
             'source_disk' => $data['source_disk'],
-            'driver' => $data['driver'],
+            // S3 is currently the only supported destination driver. Keep the
+            // fallback because this field is not exposed in the Filament form.
+            'driver' => $data['driver'] ?? 's3',
             'region' => $data['region'] ?? null,
             'bucket' => $data['bucket'] ?? null,
             'endpoint' => $data['endpoint'] ?? null,
